@@ -3,27 +3,14 @@
 
 import { brandBlockHtml, brandName, brandStyles } from "@/lib/brand-header";
 
-import { supabase } from "@/integrations/supabase/client";
 import type { ExportTextDoc } from "@/lib/report-text";
+import { fetchReportPeriodData } from "@/lib/report-period-data";
 
 type Student = { id: string; full_name: string; student_number: number | string; grade_id?: number | null };
 
 export async function generateStudentReport(student: Student, from: string, to: string) {
-  const [{ data: marks = [] }, { data: attendance = [] }] = await Promise.all([
-    supabase
-      .from("daily_marks")
-      .select("*")
-      .eq("student_id", student.id)
-      .gte("date", from)
-      .lte("date", to)
-      .order("date", { ascending: false }),
-    supabase
-      .from("attendance")
-      .select("date,status")
-      .eq("student_id", student.id)
-      .gte("date", from)
-      .lte("date", to),
-  ]);
+  const { marks, attendance } = await fetchReportPeriodData([student.id], from, to);
+  marks.reverse();
 
   const marksRows = (marks ?? []).filter((m: any) => Number(m.max_score ?? 0) > 0);
   const noteRows = (marks ?? []).filter((m: any) => !(Number(m.max_score ?? 0) > 0));
@@ -244,21 +231,8 @@ export async function buildStudentReportDoc(
   from: string,
   to: string,
 ): Promise<ExportTextDoc> {
-  const [{ data: marks = [] }, { data: attendance = [] }] = await Promise.all([
-    supabase
-      .from("daily_marks")
-      .select("*")
-      .eq("student_id", student.id)
-      .gte("date", from)
-      .lte("date", to)
-      .order("date", { ascending: false }),
-    supabase
-      .from("attendance")
-      .select("date,status")
-      .eq("student_id", student.id)
-      .gte("date", from)
-      .lte("date", to),
-  ]);
+  const { marks, attendance } = await fetchReportPeriodData([student.id], from, to);
+  marks.reverse();
 
   const marksRows = (marks ?? []).filter((m: any) => Number(m.max_score ?? 0) > 0);
   const noteRows = (marks ?? []).filter((m: any) => !(Number(m.max_score ?? 0) > 0));

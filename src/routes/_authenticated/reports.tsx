@@ -13,8 +13,21 @@ import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import { ExportMenu } from "@/components/ExportMenu";
 import { sectionLabel, genderLabel } from "@/lib/section-label";
+import { fetchAll } from "@/lib/fetch-all";
+import { fetchReportPeriodData, reportRangeError } from "@/lib/report-period-data";
+import { useAuthSession, useMyAccess } from "@/hooks/useAuth";
 
-export const Route = createFileRoute("/_authenticated/reports")({ component: ReportsPage });
+export const Route = createFileRoute("/_authenticated/reports")({
+  head: () => ({ meta: [
+    { title: "التقارير والاستمارات | SchoolDesk" },
+    { name: "description", content: "تقارير الطلاب وترتيب الشعب والاستمارات حسب الفترة المحددة." },
+    { property: "og:title", content: "التقارير والاستمارات | SchoolDesk" },
+    { property: "og:description", content: "تقارير الطلاب وترتيب الشعب والاستمارات حسب الفترة المحددة." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
+  component: ReportsPage,
+});
 
 type Period = "weekly" | "monthly" | "all" | "custom";
 
@@ -32,6 +45,9 @@ function periodStart(period: Period, customFrom?: string): string | null {
 }
 
 function ReportsPage() {
+  const { user } = useAuthSession();
+  const { data: access } = useMyAccess(user?.id);
+  const schoolId = access?.activeSchoolId ?? null;
   const [gradeId, setGradeId] = useState<number>(1);
   const [period, setPeriod] = useState<Period>("weekly");
   const [customFrom, setCustomFrom] = useState<string>(daysAgo(6));
@@ -44,8 +60,10 @@ function ReportsPage() {
   const rangeTo = period === "custom" ? customTo : today();
   const bookletFrom = rangeFrom ?? "2000-01-01";
   const bookletTo = rangeTo;
+  const rangeError = reportRangeError(bookletFrom, bookletTo);
 
   const printBooklet = async (sectionId: string, sectionNumber: number, gender: string | null) => {
+    if (rangeError) return toast.error(rangeError);
     setBookletBusy(sectionId);
     try {
       const count = await generateSectionBooklet({
@@ -66,11 +84,14 @@ function ReportsPage() {
 
 
   const { data: sections = [] } = useQuery({
-    queryKey: ["sections-report", gradeId],
+    queryKey: ["sections-report", schoolId, gradeId],
+    enabled: !!schoolId,
     queryFn: async () => {
+      if (!schoolId) return [];
       const { data } = await supabase
         .from("sections")
         .select("id, section_number, gender")
+        .eq("school_id", schoolId)
         .eq("grade_id", gradeId)
         .eq("is_active", true)
         .order("section_number");
@@ -79,23 +100,23 @@ function ReportsPage() {
   });
 
   const { data: ranking = [] } = useQuery({
-    queryKey: ["ranking", gradeId, rangeFrom, rangeTo],
+    queryKey: ["ranking", schoolId, gradeId, rangeFrom, rangeTo],
+    enabled: !!schoolId && !rangeError,
     queryFn: async () => {
-      const { data } = await supabase
+      if (!schoolId) return [];
+      const data = await fetchAll((start, end) => supabase
         .from("students")
         .select("id, full_name, student_number, grade_id, section_id, sections(section_number, gender)")
+        .eq("school_id", schoolId)
         .eq("grade_id", gradeId)
-        .eq("is_active", true);
+        .eq("is_active", true).order("id").range(start, end));
       const students = (data ?? []) as Array<{
         id: string; full_name: string; student_number: string; grade_id: number;
         section_id: string | null; sections: { section_number: number; gender: string | null } | null;
       }>;
       const ids = students.map((s) => s.id);
       if (ids.length === 0) return [];
-      let marksQuery = supabase.from("daily_marks").select("student_id, score, max_score, date").in("student_id", ids);
-      if (rangeFrom) marksQuery = marksQuery.gte("date", rangeFrom);
-      if (rangeTo) marksQuery = marksQuery.lte("date", rangeTo);
-      const { data: marks } = await marksQuery;
+      const { marks } = await fetchReportPeriodData(ids, bookletFrom, bookletTo);
       // Weighted average (total score / total max), same formula as the marks page and student report.
       const totals: Record<string, { score: number; max: number; count: number }> = {};
       (marks ?? []).forEach((m) => {
@@ -316,7 +337,7 @@ function ReportsPage() {
                   key={s.id}
                   size="sm"
                   variant="outline"
-                  disabled={bookletBusy !== null}
+                  disabled={bookletBusy !== null || !!rangeError}
                   onClick={() => printBooklet(s.id, s.section_number, s.gender)}
                 >
                   {bookletBusy === s.id ? (

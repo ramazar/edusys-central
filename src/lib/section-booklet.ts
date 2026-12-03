@@ -7,24 +7,10 @@ import { brandBlockHtml, brandName, brandStyles } from "@/lib/brand-header";
 import { supabase } from "@/integrations/supabase/client";
 import { chartsHtml } from "@/lib/student-report";
 import { sectionLabel } from "@/lib/section-label";
+import { fetchAll } from "@/lib/fetch-all";
+import { fetchReportPeriodData, reportRangeError } from "@/lib/report-period-data";
 
 type Student = { id: string; full_name: string; student_number: string | number };
-
-type MarkRow = {
-  student_id: string;
-  date: string;
-  subject: string | null;
-  score: number | string;
-  max_score: number | string;
-  notes: string | null;
-};
-
-type AttendanceRow = {
-  student_id: string;
-  date: string;
-  status: string;
-  late_minutes: number | null;
-};
 
 export type SectionBookletArgs = {
   gradeId: number;
@@ -37,47 +23,22 @@ export type SectionBookletArgs = {
 
 export async function generateSectionBooklet(args: SectionBookletArgs) {
   const { gradeId, sectionId, sectionNumber, gender, from, to } = args;
+  const rangeError = reportRangeError(from, to);
+  if (rangeError) throw new Error(rangeError);
 
-  const { data: studentsData, error: studentsError } = await supabase
+  const studentsData = await fetchAll((start, end) => supabase
     .from("students")
     .select("id, full_name, student_number")
     .eq("section_id", sectionId)
     .eq("is_active", true)
-    .order("full_name");
-  if (studentsError) throw new Error(studentsError.message);
+    .order("full_name").order("id").range(start, end));
 
   const students = (studentsData ?? []) as Student[];
   if (students.length === 0) throw new Error("لا يوجد طلاب في هذه الشعبة");
 
   const ids = students.map((s) => s.id);
 
-  // Fetch in chunks so large sections stay within URL length limits.
-  const marks: MarkRow[] = [];
-  const attendance: AttendanceRow[] = [];
-  const chunkSize = 40;
-  for (let i = 0; i < ids.length; i += chunkSize) {
-    const chunk = ids.slice(i, i + chunkSize);
-    const [m, a] = await Promise.all([
-      supabase
-        .from("daily_marks")
-        .select("student_id, date, subject, score, max_score, notes")
-        .in("student_id", chunk)
-        .gte("date", from)
-        .lte("date", to)
-        .order("date", { ascending: true }),
-      supabase
-        .from("attendance")
-        .select("student_id, date, status, late_minutes")
-        .in("student_id", chunk)
-        .gte("date", from)
-        .lte("date", to)
-        .order("date", { ascending: true }),
-    ]);
-    if (m.error) throw new Error(m.error.message);
-    if (a.error) throw new Error(a.error.message);
-    marks.push(...((m.data ?? []) as MarkRow[]));
-    attendance.push(...((a.data ?? []) as AttendanceRow[]));
-  }
+  const { marks, attendance } = await fetchReportPeriodData(ids, from, to);
 
   const marksBy = groupBy(marks, (r) => r.student_id);
   const attBy = groupBy(attendance, (r) => r.student_id);
@@ -106,8 +67,9 @@ export async function generateSectionBooklet(args: SectionBookletArgs) {
   };
   const stats = students.map((s) => pctOf(s.id));
   const rankOf = (i: number) => {
-    if (!stats[i].hasMarks) return null;
-    return 1 + stats.filter((o) => o.hasMarks && o.pct > stats[i].pct).length;
+    const current = stats[i];
+    if (!current?.hasMarks) return null;
+    return 1 + stats.filter((o) => o.hasMarks && o.pct > current.pct).length;
   };
 
   students.forEach((s, i) => {
