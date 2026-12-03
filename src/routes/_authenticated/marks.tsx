@@ -24,9 +24,21 @@ import { toast } from "sonner";
 import { useAuthSession, useMyRoles, hasAny, logAudit } from "@/hooks/useAuth";
 import { sectionLabel } from "@/lib/section-label";
 import { markScoreError, markSaveErrorMessage } from "@/lib/mark-validation";
+import { markAveragesBy } from "@/lib/mark-average";
+import { fetchAll } from "@/lib/fetch-all";
 
 
-export const Route = createFileRoute("/_authenticated/marks")({ component: MarksPage });
+export const Route = createFileRoute("/_authenticated/marks")({
+  head: () => ({ meta: [
+    { title: "علامات الطلاب | SchoolDesk" },
+    { name: "description", content: "علامات الطلاب وملاحظاتهم ومعدلاتهم وتصديرها حسب الفترة والمادة." },
+    { property: "og:title", content: "علامات الطلاب | SchoolDesk" },
+    { property: "og:description", content: "علامات الطلاب وملاحظاتهم ومعدلاتهم وتصديرها حسب الفترة والمادة." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
+  component: MarksPage,
+});
 
 type Student = {
   id: string; full_name: string; student_number: string;
@@ -113,11 +125,11 @@ function MarksPage() {
     queryKey: ["marks", studentIds.join(",")],
     enabled: studentIds.length > 0,
     queryFn: async () => {
-      const { data } = await supabase
+      const data = await fetchAll((start, end) => supabase
         .from("daily_marks")
         .select("id, student_id, date, subject, score, max_score, notes, mark_type")
         .in("student_id", studentIds)
-        .order("date", { ascending: false });
+        .order("date", { ascending: false }).order("id").range(start, end));
       return (data ?? []) as Mark[];
     },
   });
@@ -128,14 +140,13 @@ function MarksPage() {
     queryKey: ["marks", "custom", studentIds.join(","), customFrom, customTo],
     enabled: exportRange === "custom" && studentIds.length > 0 && !!customFrom && !!customTo,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const data = await fetchAll((start, end) => supabase
         .from("daily_marks")
         .select("id, student_id, date, subject, score, max_score, notes, mark_type")
         .in("student_id", studentIds)
         .gte("date", customFrom)
         .lte("date", customTo)
-        .order("date", { ascending: false });
-      if (error) throw error;
+        .order("date", { ascending: false }).order("id").range(start, end));
       return (data ?? []) as Mark[];
     },
   });
@@ -144,21 +155,19 @@ function MarksPage() {
   const weeklyMarks = marks.filter((m) => m.date >= from);
 
   const summary = useMemo(() => {
+    const averages = markAveragesBy(weeklyMarks, (m) => m.student_id);
     const map = new Map<string, { student: Student; total: number; max: number; count: number; subjects: Set<string> }>();
     for (const s of students) map.set(s.id, { student: s, total: 0, max: 0, count: 0, subjects: new Set() });
     for (const m of weeklyMarks) {
       if (Number(m.max_score) <= 0) continue;
       const row = map.get(m.student_id);
       if (!row) continue;
-      row.total += Number(m.score);
-      row.max += Number(m.max_score);
-      row.count += 1;
       row.subjects.add(m.subject);
     }
     return Array.from(map.values())
       .map((r) => ({
         ...r,
-        pct: r.max > 0 ? (r.total / r.max) * 100 : 0,
+        ...(averages.get(r.student.id) ?? { total: 0, max: 0, count: 0, pct: 0 }),
       }))
       .sort((a, b) => b.pct - a.pct);
   }, [students, weeklyMarks]);
@@ -219,15 +228,17 @@ function MarksPage() {
       .filter((m) => Number(m.max_score) > 0 && typeOk(m) && subjectOk(m))
       .sort((a, b) => (a.date < b.date ? 1 : -1));
     const map = new Map<string, { name: string; total: number; max: number; count: number; subjects: Set<string> }>();
+    const averages = markAveragesBy(allMarks, (m) => m.student_id);
     for (const m of allMarks) {
       const st = students.find((s) => s.id === m.student_id);
       if (!st) continue;
       const r = map.get(st.id) ?? { name: st.full_name, total: 0, max: 0, count: 0, subjects: new Set<string>() };
-      r.total += Number(m.score); r.max += Number(m.max_score); r.count += 1; r.subjects.add(m.subject);
+      Object.assign(r, averages.get(st.id));
+      r.subjects.add(m.subject);
       map.set(st.id, r);
     }
     const expSummary = Array.from(map.values())
-      .map((r) => ({ ...r, pct: r.max > 0 ? (r.total / r.max) * 100 : 0 }))
+      .map((r) => ({ ...r, pct: r.count > 0 ? r.total / r.count : 0 }))
       .sort((a, b) => b.pct - a.pct);
     // Group marks by type (when exporting all types, each type gets its own section).
     const groups: { heading: string; items: Mark[] }[] =

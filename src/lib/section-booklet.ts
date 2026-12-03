@@ -9,6 +9,7 @@ import { chartsHtml } from "@/lib/student-report";
 import { sectionLabel } from "@/lib/section-label";
 import { fetchAll } from "@/lib/fetch-all";
 import { fetchReportPeriodData, reportRangeError } from "@/lib/report-period-data";
+import { markAverage } from "@/lib/mark-average";
 
 type Student = { id: string; full_name: string; student_number: string | number };
 
@@ -60,10 +61,8 @@ export async function generateSectionBooklet(args: SectionBookletArgs) {
 
   // Rank within the section by overall percentage (students without marks rank last).
   const pctOf = (id: string) => {
-    const scored = (marksBy.get(id) ?? []).filter((m) => Number(m.max_score ?? 0) > 0);
-    const ts = scored.reduce((sum, m) => sum + Number(m.score ?? 0), 0);
-    const tm = scored.reduce((sum, m) => sum + Number(m.max_score ?? 0), 0);
-    return { pct: tm > 0 ? (ts / tm) * 100 : 0, hasMarks: tm > 0 };
+    const average = markAverage(marksBy.get(id) ?? []);
+    return { pct: average.pct, hasMarks: average.count > 0 };
   };
   const stats = students.map((s) => pctOf(s.id));
   const rankOf = (i: number) => {
@@ -78,9 +77,7 @@ export async function generateSectionBooklet(args: SectionBookletArgs) {
     const scored = all.filter((m) => Number(m.max_score ?? 0) > 0);
     const notes = all.filter((m) => !(Number(m.max_score ?? 0) > 0));
 
-    const totalScore = scored.reduce((sum, m) => sum + Number(m.score ?? 0), 0);
-    const totalMax = scored.reduce((sum, m) => sum + Number(m.max_score ?? 0), 0);
-    const pct = totalMax > 0 ? (totalScore / totalMax) * 100 : 0;
+    const { pct, max: totalMax } = markAverage(scored);
 
     const att = attBy.get(s.id) ?? [];
     const presentDays = att.filter((a) => a.status === "present");

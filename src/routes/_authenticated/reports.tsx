@@ -16,6 +16,7 @@ import { sectionLabel, genderLabel } from "@/lib/section-label";
 import { fetchAll } from "@/lib/fetch-all";
 import { fetchReportPeriodData, reportRangeError } from "@/lib/report-period-data";
 import { useAuthSession, useMyAccess } from "@/hooks/useAuth";
+import { markAveragesBy } from "@/lib/mark-average";
 
 export const Route = createFileRoute("/_authenticated/reports")({
   head: () => ({ meta: [
@@ -117,21 +118,11 @@ function ReportsPage() {
       const ids = students.map((s) => s.id);
       if (ids.length === 0) return [];
       const { marks } = await fetchReportPeriodData(ids, bookletFrom, bookletTo);
-      // Weighted average (total score / total max), same formula as the marks page and student report.
-      const totals: Record<string, { score: number; max: number; count: number }> = {};
-      (marks ?? []).forEach((m) => {
-        // Behavioral notes are stored with max_score = 0; they must not affect the average.
-        if (!(Number(m.max_score) > 0)) return;
-        const t = totals[m.student_id] || { score: 0, max: 0, count: 0 };
-        t.score += Number(m.score);
-        t.max += Number(m.max_score);
-        t.count += 1;
-        totals[m.student_id] = t;
-      });
+      const averages = markAveragesBy(marks, (m) => m.student_id);
       return students
         .map((s) => {
-          const t = totals[s.id] || { score: 0, max: 0, count: 0 };
-          return { ...s, avg: t.max > 0 ? (t.score / t.max) * 100 : 0, count: t.count };
+          const average = averages.get(s.id);
+          return { ...s, avg: average?.pct ?? 0, count: average?.count ?? 0 };
         })
         .sort((a, b) => b.avg - a.avg);
     },

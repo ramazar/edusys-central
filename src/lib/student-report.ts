@@ -5,6 +5,7 @@ import { brandBlockHtml, brandName, brandStyles } from "@/lib/brand-header";
 
 import type { ExportTextDoc } from "@/lib/report-text";
 import { fetchReportPeriodData } from "@/lib/report-period-data";
+import { markAverage, markAveragesBy } from "@/lib/mark-average";
 
 type Student = { id: string; full_name: string; student_number: number | string; grade_id?: number | null };
 
@@ -15,9 +16,7 @@ export async function generateStudentReport(student: Student, from: string, to: 
   const marksRows = (marks ?? []).filter((m: any) => Number(m.max_score ?? 0) > 0);
   const noteRows = (marks ?? []).filter((m: any) => !(Number(m.max_score ?? 0) > 0));
 
-  const totalScore = marksRows.reduce((s: number, m: any) => s + Number(m.score ?? 0), 0);
-  const totalMax = marksRows.reduce((s: number, m: any) => s + Number(m.max_score ?? 0), 0);
-  const pct = totalMax > 0 ? Math.round((totalScore / totalMax) * 1000) / 10 : 0;
+  const pct = markAverage(marksRows).pct;
 
   const present = (attendance ?? []).filter((a: any) => a.status === "present").length;
   const late = (attendance ?? []).filter((a: any) => a.status === "late").length;
@@ -185,16 +184,9 @@ export function chartsHtml(marksRows: any[], overallPct: number, recentFrom?: st
     </svg>`;
 
   // ---- Average per subject ----
-  const bySubject = new Map<string, { score: number; max: number }>();
-  for (const m of marksRows) {
-    const k = String(m.subject ?? "—");
-    const cur = bySubject.get(k) ?? { score: 0, max: 0 };
-    cur.score += Number(m.score ?? 0);
-    cur.max += Number(m.max_score ?? 0);
-    bySubject.set(k, cur);
-  }
+  const bySubject = markAveragesBy(marksRows, (m) => String(m.subject ?? "—"));
   const subjects = [...bySubject.entries()]
-    .map(([name, v]) => ({ name, pct: v.max > 0 ? (v.score / v.max) * 100 : 0 }))
+    .map(([name, v]) => ({ name, pct: v.pct }))
     .sort((a, b) => b.pct - a.pct);
 
   const bars = subjects
