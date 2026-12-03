@@ -47,8 +47,19 @@ const sourceLabel: Record<Row["source"], string> = {
 
 const PaymentDues = lazy(() => import("@/components/finance/PaymentDues"));
 const StudentBalances = lazy(() => import("@/components/finance/StudentBalances"));
+const FinanceExcelExport = lazy(() => import("@/components/finance/FinanceExcelExport"));
 
-export const Route = createFileRoute("/_authenticated/finance")({ component: FinancePage });
+export const Route = createFileRoute("/_authenticated/finance")({
+  head: () => ({ meta: [
+    { title: "المالية | SchoolDesk" },
+    { name: "description", content: "إيرادات المدرسة ومصروفاتها والسجلات المالية." },
+    { property: "og:title", content: "المالية | SchoolDesk" },
+    { property: "og:description", content: "إيرادات المدرسة ومصروفاتها والسجلات المالية." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
+  component: FinancePage,
+});
 
 function FinancePage() {
   const qc = useQueryClient();
@@ -293,6 +304,7 @@ function FinancePage() {
           <h1 className="text-2xl font-bold">المالية</h1>
           <p className="text-sm text-muted-foreground">الإيرادات والمصروفات — مدفوعات الطلاب والرواتب مرتبطة تلقائياً</p>
         </div>
+        <Suspense fallback={null}><FinanceExcelExport schoolId={activeSchoolId} /></Suspense>
         <Tabs value={currency} onValueChange={(v) => setCurrency(v as Currency)}>
           <TabsList>
             {CURRENCIES.map((c) => (

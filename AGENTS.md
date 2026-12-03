@@ -10,4 +10,5 @@
 <!-- LOVABLE:END -->
 
 ## Rules
+- Financial Excel exports fetch every page of each source table scoped to the selected school, and keep currencies separate in formula-backed summaries to avoid truncated or mixed totals.
 - Validate mark scores with `markScoreError` in `src/lib/mark-validation.ts` in every mark form, backed by the `daily_marks_score_within_max` check constraint — so no entry path can save a score outside 0..top mark.
