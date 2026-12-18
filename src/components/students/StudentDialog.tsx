@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { useAuthSession, logAudit } from "@/hooks/useAuth";
 import { sectionLabel } from "@/lib/section-label";
+import { newStudentForm } from "@/lib/student-form";
 
 export function StudentDialog({
   open, onOpenChange, onSaved, student,
@@ -19,22 +20,7 @@ export function StudentDialog({
   const { user } = useAuthSession();
   const currentYear = new Date().getFullYear();
   const defaultAcademicYear = `${currentYear}-${currentYear + 1}`;
-  const [form, setForm] = useState({
-    student_number: "",
-    full_name: "",
-    grade_id: 1,
-    section_id: "",
-    guardian_name: "",
-    guardian_phone: "",
-    guardian_relation: "",
-    address: "",
-    enrollment_date: new Date().toISOString().slice(0, 10),
-    academic_year: defaultAcademicYear,
-    gender: "",
-    birth_date: "",
-    notes: "",
-    is_active: true,
-  });
+  const [form, setForm] = useState(() => newStudentForm());
   const [saving, setSaving] = useState(false);
   const [sections, setSections] = useState<{ id: string; section_number: number; grade_id: number; gender: string | null }[]>([]);
 
@@ -44,6 +30,7 @@ export function StudentDialog({
   }, [open]);
 
   useEffect(() => {
+    if (!open) return;
     if (student) {
       setForm({
         student_number: student.student_number,
@@ -62,7 +49,7 @@ export function StudentDialog({
         is_active: student.is_active ?? true,
       });
     } else {
-      setForm((f) => ({ ...f, student_number: `S${Date.now().toString().slice(-6)}` }));
+      setForm(newStudentForm(new Date(), `S${Date.now().toString().slice(-6)}`));
     }
   }, [student, open]);
 
